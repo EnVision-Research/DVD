@@ -49,6 +49,17 @@ By cleanly stripping away generative stochasticity, DVD unites the profound sema
 
 ---
 
+
+### Follow-up Works
+
+We are excited to see **DVD** being adopted as a foundation, weight initialization, or geometry prior in recent 3D/4D works:
+
+- **[VG3R](https://arxiv.org/abs/2611.28520)** — Builds on DVD's deterministic depth pipeline and initializes its LoRA from released DVD weights.
+- **[Gen4P](https://arxiv.org/abs/2610.22371)** — Adopts DVD's pretrained Depth-LoRA as a frozen geometry prior for feed-forward 4D perception.
+- **[Fix4D](https://arxiv.org/abs/2611.41273)** — Follows DVD's single-pass frozen-backbone + LoRA paradigm for 4D tracking refinement.
+
+> 💡 *If your work builds upon DVD, feel free to open a PR or Issue to add it here!*
+---
 ## 📢 News
 - **[2026.06.13]** 🎉 DVD has been accepted as a **Spotlight** at the [ICML 2026 FoGen Workshop](https://fdgm-workshop.github.io/FDGM_ICML2026/)!
   
@@ -68,15 +79,6 @@ https://github.com/user-attachments/assets/2b69685a-b857-4f4a-a896-dafc6460542e
 - **[2026.03]** 🧩 [ComfyUI](https://github.com/spiritform/comfy-dvd) node for DVD is out. Shout out for the contributors! 
 
 
-### Follow-up Works
-
-We are excited to see **DVD** being adopted as a foundation, weight initialization, or geometry prior in recent 3D/4D works:
-
-- **[VG3R](https://arxiv.org/abs/2611.28520)** — Builds on DVD's deterministic depth pipeline and initializes its LoRA from released DVD weights.
-- **[Gen4P](https://arxiv.org/abs/2610.22371)** — Adopts DVD's pretrained Depth-LoRA as a frozen geometry prior for feed-forward 4D perception.
-- **[Fix4D](https://arxiv.org/abs/2611.41273)** — Follows DVD's single-pass frozen-backbone + LoRA paradigm for 4D tracking refinement.
-
-> 💡 *If your work builds upon DVD, feel free to open a PR or Issue to add it here!*
 ---
 
 ## 💿 Pre-trained Models
