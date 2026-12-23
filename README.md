@@ -17,6 +17,10 @@ _**[Hongfei Zhang](https://soyouthinkyoucantell.github.io/)<sup>1*</sup>, [Harol
  [![Paper](https://img.shields.io/badge/arXiv-Paper-b31b1b?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2603.12250)
  [![Model](https://img.shields.io/badge/🤗%20HuggingFace-Model%20-yellow)](https://huggingface.co/FayeHongfeiZhang/DVD/tree/main)
  [![Model](https://img.shields.io/badge/🤗%20HuggingFace-Demo%20-yellow)](https://huggingface.co/spaces/haodongli/DVD)
+ <a href='https://hyper.ai/notebooks/dvd-deterministic-video-depth-estimation-with-generative-priors'><img src='https://img.shields.io/badge/Demo-HyperAI-red'></a>
+
+
+
 <br>
 
 </div>
@@ -46,7 +50,9 @@ By cleanly stripping away generative stochasticity, DVD unites the profound sema
 ---
 
 ## 📢 News
-- **[2026.04.07]** 🔥 DVD v1.1 is out! It's now more robust to reflective surfaces and better temporal consistency!
+- **[2026.06.13]** 🎉 DVD has been accepted as a **Spotlight** at the [ICML 2026 FoGen Workshop](https://fdgm-workshop.github.io/FDGM_ICML2026/)!
+  
+- **[2026.04.07]** 🔥 DVD v1.1 is out! It's now more robust to reflective surfaces and has better temporal consistency!
 ---
 
 https://github.com/user-attachments/assets/2b69685a-b857-4f4a-a896-dafc6460542e
