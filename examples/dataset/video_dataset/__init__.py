@@ -6,6 +6,7 @@ from .nyuv2_dataset import NYUv2Dataset
 from .scannet_dataset import Scannet_VID_Dataset
 from .sintel_dataset import SintelDataset
 from .tartanair_vid_dataset import TartanAir_VID_Dataset
+from .transphy3d_dataset import TransPhy3D_VID_Dataset
 from .vkitti_vid_dataset import VKITTI_VID_Dataset
 
 __all__ = [
@@ -15,14 +16,16 @@ __all__ = [
     "Bonn_VID_Dataset",
     "NYUV2Dataset",
     "SintelDataset",
-    'Scannet_VID_Dataset'
+    'Scannet_VID_Dataset',
+    'TransPhy3D_VID_Dataset',
 ]
 
 dataset_name_class_dict = {
     'kitti': KITTI_VID_Dataset,
     'bonn': Bonn_VID_Dataset,
     'sintel': SintelDataset,
-    'scannet': Scannet_VID_Dataset
+    'scannet': Scannet_VID_Dataset,
+    'transphy3d': TransPhy3D_VID_Dataset,
 }
 
 
@@ -38,6 +41,5 @@ def get_vid_eval_dataset(
         )
     else:
         raise NotImplementedError
-    
-    return dataset
 
+    return dataset

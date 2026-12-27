@@ -254,7 +254,7 @@ def load_model(ckpt_dir, yaml_args):
     model.pipe.dit.load_state_dict(dit_state_dict, strict=True)
     model.merge_lora_layer()
     model = model.to("cuda")
-    
+
     return model
 
 
@@ -292,11 +292,14 @@ def save_results(depth, origin_fps, args):
     out_prefix = os.path.join(
         args.output_dir, f"{base_name}_{gray_scale}")
 
+    npy_path = f"{out_prefix}_depth.npy"
+    np.save(npy_path, np.asarray(depth, dtype=np.float32))
+    print(f"Saving raw depth to {npy_path} shape={np.asarray(depth).shape}")
     output_path = f"{out_prefix}_depth_vis.mp4"
     print(f"Saving to {output_path}")
     d_min, d_max = depth.min(), depth.max()
     vis_depth = (depth - d_min) / (d_max - d_min + 1e-8)
-    
+
     save_video(vis_depth, output_path,
                fps=origin_fps, quality=6, grayscale=args.grayscale)
     return output_path

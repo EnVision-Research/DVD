@@ -20,6 +20,60 @@ from examples.wanvideo.model_training.DiffusionTrainingModule import \
     DiffusionTrainingModule
 
 
+def compute_scale_and_shift_full(prediction, target, mask):
+    """Computes optimal scale and shift for alignment using least squares."""
+    prediction, target, mask = prediction.astype(
+        np.float32), target.astype(np.float32), mask.astype(np.float32)
+    a_00 = np.sum(mask * prediction * prediction)
+    a_01 = np.sum(mask * prediction)
+    a_11 = np.sum(mask)
+    b_0 = np.sum(mask * prediction * target)
+    b_1 = np.sum(mask * target)
+
+    det = a_00 * a_11 - a_01 * a_01
+    if det != 0:
+        x_0 = (a_11 * b_0 - a_01 * b_1) / det
+        x_1 = (-a_01 * b_0 + a_00 * b_1) / det
+    else:
+        x_0, x_1 = 1.0, 0.0
+    return x_0, x_1
+
+
+def compute_scale(prediction, target, mask):
+    """Computes optimal scale (no shift) for alignment."""
+    prediction, target, mask = prediction.astype(
+        np.float32), target.astype(np.float32), mask.astype(np.float32)
+    a_00 = np.sum(mask * prediction * prediction)
+    b_0 = np.sum(mask * prediction * target)
+    return b_0 / (a_00 + 1e-6)
+
+
+def get_window_index(T, window_size, overlap):
+    if T <= window_size:
+        return [(0, T)]
+    res = [(0, window_size)]
+    start = window_size - overlap
+    while start < T:
+        end = start + window_size
+        if end < T:
+            res.append((start, end))
+            start += window_size - overlap
+        else:
+            res.append((start, T))
+            break
+    return res
+
+
+def pad_time_mod4(_input_rgb):
+    B, T, H, W, C = _input_rgb.shape
+    remainder = T % 4
+    if remainder != 1:
+        pad_len = (4 - remainder + 1) % 4
+        pad_frames = _input_rgb[:, -1:, :, :, :].repeat(1, pad_len, 1, 1, 1)
+        _input_rgb = torch.cat([_input_rgb, pad_frames], dim=1)
+    return _input_rgb, T
+
+
 class WanTrainingModule(DiffusionTrainingModule):
     def __init__(
         self,
@@ -51,7 +105,7 @@ class WanTrainingModule(DiffusionTrainingModule):
                 )
                 for i in model_id_with_origin_paths
             ]
-            
+
         self.pipe = WanVideoPipeline.from_pretrained(
             torch_dtype=torch.bfloat16,
             device="cpu",
@@ -177,7 +231,7 @@ class WanTrainingModule(DiffusionTrainingModule):
         models = {
             name: getattr(self.pipe, name) for name in self.pipe.in_iteration_models
         }
-        res_dict = self.pipe.training_predict( **models, **inputs )
+        res_dict = self.pipe.training_predict(**models, **inputs)
         return res_dict
 
 
@@ -217,34 +271,79 @@ class Validation():
         ]
 
         def generate_depth(input_rgb):
-            # Prompt
-            input_data = {}
-            input_data["video"] = input_rgb
-            input_data["frame"] = input_rgb.shape[1]
-            input_data["batch_size"] = input_rgb.shape[0]
-            input_data["height"], input_data["width"] = input_rgb.shape[-2:]
-            # print(f"input rgb shape {input_rgb.shape}")
-            videos = pipe(
-                prompt=[""] * input_data["batch_size"],
-                negative_prompt=[""] * input_data["batch_size"],
-                mode=args.mode,
-                height=input_data["height"],
-                width=input_data["width"],
-                num_frames=input_data["frame"],
-                batch_size=input_data["batch_size"],
-                input_image=input_rgb[:, 0],
-                extra_images=input_rgb,
-                extra_image_frame_index=torch.ones(
-                    [input_data["batch_size"], input_data["frame"]]).to(pipe.device),
-                input_video=input_rgb,
-                denoise_step=args.denoise_step,
-                cfg_scale=1,
-                seed=0,
-                tiled=False,
-                num_inference_steps=args.validation_scheduler_timesteps,
-            )
+            window_size = getattr(args, 'window_size', 45)
+            overlap = getattr(args, 'overlap', 9)
+            scale_only = False
 
-            return {k: np.array(v) for k, v in videos.items() if v is not None}
+            B, T, C, H, W = input_rgb.shape
+            depth_windows = get_window_index(T, window_size, overlap)
+
+            depth_res_list = []
+            for start, end in depth_windows:
+                _input_rgb_slice = input_rgb[:, start:end]
+                _input_rgb_slice, origin_T = pad_time_mod4(_input_rgb_slice)
+                _input_frame = _input_rgb_slice.shape[1]
+                _input_height, _input_width = _input_rgb_slice.shape[-2:]
+
+                videos = pipe(
+                    prompt=[""] * B,
+                    negative_prompt=[""] * B,
+                    mode=args.mode,
+                    height=_input_height,
+                    width=_input_width,
+                    num_frames=_input_frame,
+                    batch_size=B,
+                    input_image=_input_rgb_slice[:, 0],
+                    extra_images=_input_rgb_slice,
+                    extra_image_frame_index=torch.ones(
+                        [B, _input_frame]).to(pipe.device),
+                    input_video=_input_rgb_slice,
+                    denoise_step=args.denoise_step,
+                    cfg_scale=1,
+                    seed=0,
+                    tiled=False,
+                    num_inference_steps=args.validation_scheduler_timesteps,
+                )
+
+                # Convert the specific slice to numpy
+                _depth_np = np.array(videos['depth'])
+                depth_res_list.append(_depth_np[:, :origin_T])
+
+            depth_list_aligned = None
+
+            # Splicing and alignment blending
+            for i, t in enumerate(depth_res_list):
+                if i == 0:
+                    depth_list_aligned = t
+                    continue
+
+                ref_frames = depth_list_aligned[:, -overlap:]
+                curr_frames = t[:, :overlap]
+                mask = (np.ones_like(ref_frames) == 1)
+
+                if scale_only:
+                    scale, shift = compute_scale(
+                        curr_frames, ref_frames, mask), 0.0
+                else:
+                    scale, shift = compute_scale_and_shift_full(
+                        curr_frames, ref_frames, mask)
+
+                aligned_t = t * scale + shift
+                aligned_t[aligned_t < 0] = 0
+                curr_overlap_aligned = aligned_t[:, :overlap]
+
+                # Smooth blending
+                alpha = np.linspace(0, 1, overlap, dtype=np.float32).reshape(
+                    [1, overlap] + [1] * (ref_frames.ndim - 2))
+                smooth_overlap = (1 - alpha) * ref_frames + \
+                    alpha * curr_overlap_aligned
+
+                depth_list_aligned = np.concatenate(
+                    [depth_list_aligned[:, :-overlap], smooth_overlap,
+                        aligned_t[:, overlap:]], axis=1
+                )
+
+            return {'depth': depth_list_aligned}
 
         def get_data(batch, dataset_min, dataset_max):
             '''
@@ -306,7 +405,7 @@ class Validation():
                 os.makedirs(os.path.join(save_dir, _dir), exist_ok=True)
 
             for idx, batch in enumerate(tqdm(test_dataloader)):
-                if idx > 1:
+                if idx > 1 and 'vid' in test_set_name:
                     break
                 with torch.no_grad():
                     input_rgb, input_depth, valid_mask, sample_idx = get_data(
@@ -381,8 +480,9 @@ class Validation():
                                 save_video(
                                     v,
                                     save_path,
-                                    fps=5,
+                                    fps=15,
                                     quality=6,
+                                    grayscale=False,
                                 )
 
                         disparity_pred, scale, shift = align_depth_least_square_video(

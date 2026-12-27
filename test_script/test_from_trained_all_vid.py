@@ -255,6 +255,8 @@ if __name__ == "__main__":
         trainable_models=None, use_gradient_checkpointing=False,
         lora_rank=args.lora_rank, lora_base_model=args.lora_base_model, args=args,
     )
+    total_params = sum(p.numel() for p in model.parameters())
+    print(f"Model total param count {total_params:,}")
 
     ckpt_path = os.path.join(state_dir, "model.safetensors")
     dit_state_dict = {k.replace("pipe.dit.", ""): v for k, v in load_file(
@@ -266,6 +268,7 @@ if __name__ == "__main__":
     VIDEO_DATASET_CONFIGS = {
         # "vid_bonn": "configs/vid_config/vid_bonn.yaml",
         "vid_kitti": "configs/vid_config/vid_kitti.yaml",
+        # "vid_transphy": "configs/vid_config/vid_transphy.yaml",
         # "vid_sintel": "configs/vid_config/vid_sintel.yaml",
         # 'vid_scannet': 'configs/vid_config/vid_scannet.yaml'
     }
@@ -339,16 +342,16 @@ if __name__ == "__main__":
                 input_rgb, input_depth, valid_mask, sample_idx = get_data(
                     batch, dataset.min_depth, dataset.max_depth, frame_setting['max_num_frame'])
                 print(f"input_rgb shape: {input_rgb.shape}")
-                import time 
+                import time
                 torch.cuda.synchronize()
                 start_time = time.time()
-                
+
                 res_dict = generate_depth_sliced(
                     model, args, input_rgb, cli_args.window_size, cli_args.overlap)
                 torch.cuda.synchronize()
                 end_time = time.time()
                 print(f"Inference time (s): {(end_time - start_time):.6f}")
-                
+
                 overlap_mae_mean = res_dict.get("overlap_mae_mean", None)
                 if overlap_mae_mean is not None:
                     overall_overlap_mae_sum += float(overlap_mae_mean)
@@ -419,6 +422,7 @@ if __name__ == "__main__":
                         depth_pred - _gt_depth)[valid_nonnegative_mask] / _gt_depth[valid_nonnegative_mask])
 
                     # ----------------- Save Videos -----------------
+
                     videos_to_save = [
                         (valid_nonnegative_mask.copy().astype(
                             np.float32), 'valid_mask'),
@@ -429,9 +433,14 @@ if __name__ == "__main__":
                         (_vis_depth, 'depth'),
                         (abs_rel_map, 'error')
                     ]
+
                     for v_data, folder_name in videos_to_save:
+
+                        grayscale = True
+                        if 'depth' in folder_name or 'disp' in folder_name:
+                            grayscale = False
                         save_video(v_data, os.path.join(
-                            save_dir, folder_name, f"{save_idx:05d}.mp4"), fps=15, quality=6)
+                            save_dir, folder_name, f"{save_idx:05d}.mp4"), fps=15, quality=6, grayscale=grayscale)
 
                     # ----------------- Prints -----------------
                     print(f"Sample {save_idx}")

@@ -48,8 +48,8 @@ class NYUv2Dataset(Dataset):
         self.target_size = target_size
         self.min_depth = min_depth
         self.max_depth = max_depth
-        if not test:
-            self.samples = self.samples[:20]
+        # if not test:
+        #     self.samples = self.samples[:20]
 
     def get_meta_data(self):
         metadata = []
@@ -119,4 +119,3 @@ class NYUv2Dataset(Dataset):
 
     def __repr__(self):
         return f"SintelDepthDataset(root='{self.data_root}', scenes={len(self.scenes)})"
-

@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-
-"""
-KITTI Dataset class for loading depth, images, and valid masks.
-Based on the structure of existing Sintel dataset class.
-"""
 import json
 import os
 import random
@@ -34,11 +28,6 @@ def depth_read(filename):
 def kitti_benchmark_crop(input_img):
     """
     Crop images to KITTI benchmark size
-    Args:
-        `input_img` (torch.Tensor): Input image to be cropped.
-
-    Returns:
-        torch.Tensor:Cropped image.
     """
     KB_CROP_HEIGHT = 352
     KB_CROP_WIDTH = 1216
@@ -79,18 +68,13 @@ def create_valid_mask(depth):
 class KITTI_VID_Dataset(Dataset):
     """
     KITTI Dataset for loading images, depth maps, and valid masks.
-
-    Returns items with:
-    - img: RGB image
-    - depth: Depth map
-    - scene_name: Scene/drive name
-    - valid_mask: Binary mask indicating valid depth pixels
     """
 
     def __init__(
         self,
         data_root,
-        split="train",
+        # split="train",
+        split='val',
         min_depth=0.1,
         max_depth=80.0,
         valid_mask_crop='eigen',
@@ -129,17 +113,12 @@ class KITTI_VID_Dataset(Dataset):
         """
 
         def extract_date_from_path(path):
-            """
-            从 KITTI 路径中提取日期，例如：
-            'kitti_depth/2011_09_26/2011_09_26_drive_0001_sync/...' -> '2011_09_26'
-            """
             match = re.search(r"(\d{4}_\d{2}_\d{2})", path)
             if match:
                 return match.group(1)
             return None
 
         metadata = {}
-
         split_depth_root = os.path.join(self.data_root, "depth", rf"{split}")
 
         if not os.path.exists(split_depth_root):
@@ -148,7 +127,6 @@ class KITTI_VID_Dataset(Dataset):
 
         rgb_d_dir = []
         for scene_name in sorted(os.listdir(split_depth_root)):
-            # print(f"Processing scene: {scene_name}")
             scene_depth_path = os.path.join(
                 split_depth_root,
                 scene_name,
@@ -166,23 +144,36 @@ class KITTI_VID_Dataset(Dataset):
                 self.camera_id,
                 "data",
             )
-            # print(
-            #     f"Scene final path: {scene_final_path}, depth path: {scene_depth_path}"
-            # )
             rgb_d_dir.append((scene_name, scene_final_path, scene_depth_path))
 
         rgb_d_dir = sorted(rgb_d_dir, key=lambda x: x[0])
 
         for scene_name, scene_final_path, scene_depth_path in rgb_d_dir:
+            if not os.path.exists(scene_final_path) or not os.path.exists(scene_depth_path):
+                continue
+
+            rgb_files = {f for f in os.listdir(
+                scene_final_path) if f.endswith(".png")}
+            depth_files = {f for f in os.listdir(
+                scene_depth_path) if f.endswith(".png")}
+            common_files = sorted(list(rgb_files & depth_files))
+
+            if len(common_files) < self.min_num_frame:
+                # print(f"Skipping scene {scene_name}: only {len(common_files)} frames (requires at least {self.min_num_frame}).")
+                continue
+
             res_dict = {
                 'scene': scene_name,
                 'cam': self.camera_id,
                 'rgb_dir': scene_final_path,
-                'depth_dir': scene_depth_path
+                'depth_dir': scene_depth_path,
+                'common_files': common_files  # 把过滤好的文件名存下来
             }
             self.data_list.append(res_dict)
 
         self.data_list = sorted(self.data_list, key=lambda x: x['scene'])
+        print(f"Found {len(self.data_list)} scenes valid for kitti dataset with frame range {self.min_num_frame} to {self.max_num_frame}.")
+        return metadata
 
     def __len__(self):
         return len(self.data_list)
@@ -192,55 +183,28 @@ class KITTI_VID_Dataset(Dataset):
         Return a scene sample with all frames as tensors:
         images (T, C, H, W), depths (T, 1, H, W), valid_mask (T, 1, H, W)
         """
+
         try:
-            idx = idx % len(self.data_list)
-            scene_name = self.data_list[idx]["scene"]
-            cam = self.data_list[idx]["cam"]
-            rgb_dir = self.data_list[idx]["rgb_dir"]
-            depth_dir = self.data_list[idx]["depth_dir"]
+            scene_info = self.data_list[idx]
+            scene_name = scene_info["scene"]
+            rgb_dir = scene_info["rgb_dir"]
+            depth_dir = scene_info["depth_dir"]
+            common_files = scene_info["common_files"]
 
-            img_path_list = []
-            depth_path_list = []
-            for rgb_file in os.listdir(rgb_dir):
-                if not rgb_file.endswith(".png"):
-                    continue
-                # _rgb_path = os.path.join(rgb_dir, rgb_file)
-                img_path_list.append(rgb_file)
-
-            for depth_file in os.listdir(depth_dir):
-                if not depth_file.endswith(".png"):
-                    continue
-                # _depth_path = os.path.join(depth_dir, depth_file)
-                depth_path_list.append(depth_file)
-
-            common = sorted(list(set(img_path_list) & set(depth_path_list)))
-            img_path_list = common
-            depth_path_list = img_path_list
-
-            # print(f"first ten element in img list {img_path_list[:10]}")
-            # print(f"first ten element in depth list {depth_path_list[:10]}")
-            assert len(img_path_list) == len(depth_path_list)
-            img_path_list = [os.path.join(rgb_dir, _img_path)
-                             for _img_path in img_path_list]
-            depth_path_list = [os.path.join(depth_dir, _depth_path)
-                               for _depth_path in depth_path_list]
-
-            # Handling index
+            img_path_list = [os.path.join(rgb_dir, f) for f in common_files]
+            depth_path_list = [os.path.join(depth_dir, f)
+                               for f in common_files]
             total_frames = len(img_path_list)
-            if total_frames < self.min_num_frame:
-                raise ValueError(
-                    f"Not enough frames for scene {scene_name}. Need at least {self.min_num_frame} frames, but got {total_frames}."
-                )
 
             _sample_idx = None
             for _ in range(1000):
                 _stride = random.choice(self.strides)
                 _num_frames = random.choice(self.num_frames)
-                # if _num_frames % 4 != 1:
-                #     continue
                 _total_frames_req = _stride * (_num_frames - 1) + 1
+
                 if _total_frames_req > total_frames:
                     continue
+
                 if not self.test:
                     start_idx = random.randint(
                         0, total_frames - _total_frames_req)
@@ -250,23 +214,22 @@ class KITTI_VID_Dataset(Dataset):
                 end_idx = start_idx + _total_frames_req
                 _sample_idx = list(range(start_idx, end_idx, _stride))
                 break
-            if _sample_idx is None:
-                raise ValueError(
-                    f"Fail to sample frames for scene {scene_name}.")
 
-            _sample_img_path = [img_path_list[i] for i in _sample_idx]
-            _sample_depth_path = [depth_path_list[i] for i in _sample_idx]
+            if _sample_idx is None:
+                _sample_idx = list(range(0, self.min_num_frame))
 
             img_list = []
             depth_list = []
-            # 遍历 scene 内的所有帧
-            for _idx, (_img_path, _depth_path) in enumerate(
-                zip(_sample_img_path, _sample_depth_path)
-            ):
+
+            for i in _sample_idx:
+                _img_path = img_path_list[i]
+                _depth_path = depth_path_list[i]
+
                 # Load image
                 img = Image.open(_img_path).convert("RGB")
                 img = np.array(img)
                 depth_np = depth_read(_depth_path)
+
                 img_list.append(img)
                 depth_list.append(depth_np)
 
@@ -299,10 +262,9 @@ class KITTI_VID_Dataset(Dataset):
         valid_mask = torch.logical_and(
             (depth > self.min_depth), (depth < self.max_depth)
         ).bool()
-        # print(f"valid_mask shape {valid_mask.shape}")
+
         if self.valid_mask_crop is not None:
             eval_mask = torch.zeros_like(valid_mask).bool()
-            # print(f"Eval mask shape {eval_mask.shape}")
             gt_height, gt_width = eval_mask.shape[-2:]
 
             if "garg" == self.valid_mask_crop:
@@ -320,6 +282,5 @@ class KITTI_VID_Dataset(Dataset):
                     int(0.0359477 * gt_width): int(0.96405229 * gt_width),
                 ] = 1
 
-            # eval_mask.reshape(valid_mask.shape)
             valid_mask = torch.logical_and(valid_mask, eval_mask)
         return valid_mask

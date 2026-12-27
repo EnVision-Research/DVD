@@ -14,7 +14,8 @@ from tqdm import tqdm
 
 from examples.dataset import (HypersimDataset, KITTI_VID_Dataset, NYUv2Dataset,
                               Scannet_VID_Dataset, TartanAir_VID_Dataset,
-                              VKITTI_VID_Dataset, VKITTIDataset)
+                              TransPhy3D_VID_Dataset, VKITTI_VID_Dataset,
+                              VKITTIDataset)
 # Import modules
 from examples.wanvideo.model_training.DiffusionTrainingModule import \
     DiffusionTrainingModule
@@ -177,11 +178,10 @@ def launch_training_task(
                     pred_depth, pred_rgb = pred
                 else:
                     pred_depth = pred
-                
+
                 loss = torch.nn.functional.mse_loss(
                     depth_gt, pred_depth)
-                
-                
+
                 accumulate_depth_loss += loss.item()
 
                 if args.get('grad_loss', False):
@@ -193,14 +193,14 @@ def launch_training_task(
                         _grad_t = 0
                     loss += grad_co * (_grad_t+_grad_h+_grad_w)
                 accumulate_grad_loss += loss.item()
-                
+
                 # accelerator.print(f"Microstep {small_batch_step} total loss: {loss.item()} pred_depth shape: {pred_depth.shape}, gt_depth shape: {depth_gt.shape}")
                 accelerator.backward(loss)
                 acm_cnt += 1
 
                 # Update optimizer and scheduler
                 if accelerator.sync_gradients:
-                    
+
                     if args.get('clip_grad_norm', True):
                         accelerator.clip_grad_norm_(
                             model.trainable_modules(), max_norm=1.0)
@@ -380,12 +380,22 @@ if __name__ == "__main__":
         max_sample_stride=args.max_sample_stride,
         min_sample_stride=args.min_sample_stride,
         train_ratio=args.train_ratio,
-
     )
+    transphy3d_vid_train_dataset = TransPhy3D_VID_Dataset(
+        data_root=args.train_data_dir_transphy3d,
+        random_flip=args.random_flip,
+        norm_type=args.norm_type,
+        max_num_frame=args.max_num_frame,
+        min_num_frame=args.min_num_frame,
+        max_sample_stride=args.max_sample_stride,
+        min_sample_stride=args.min_sample_stride,
+        train_ratio=args.train_ratio,
+    )
+
     # Enlarge the video dataset
     ttr_vid_train_dataset.data_list = ttr_vid_train_dataset.data_list * 100
     vikitt_vid_train_dataset.data_list = vikitt_vid_train_dataset.data_list * 100
-    
+
     accelerator.print(
         f"Enlarged length of ttr and vkitti: {len(ttr_vid_train_dataset)}, {len(vikitt_vid_train_dataset)}")
 
@@ -402,6 +412,17 @@ if __name__ == "__main__":
 
     vkitti_vid_train_dataloader = torch.utils.data.DataLoader(
         vikitt_vid_train_dataset,
+        shuffle=True,
+        batch_size=1,
+        num_workers=2,
+        collate_fn=custom_collate_fn,
+        pin_memory=True,
+        persistent_workers=True,
+        drop_last=True,
+    )
+
+    transphy3d_vid_train_dataloader = torch.utils.data.DataLoader(
+        transphy3d_vid_train_dataset,
         shuffle=True,
         batch_size=1,
         num_workers=2,
@@ -461,13 +482,12 @@ if __name__ == "__main__":
         collate_fn=custom_collate_fn,
         pin_memory=True,
         persistent_workers=True,
-
     )
 
     start_epoch, global_step = 0, 0
-    model, optimizer, scheduler, hypersim_train_dataloader, vkitti_train_dataloader, ttr_vid_train_dataloader, vkitti_vid_train_dataloader, kitti_vid_test_dataloader, scannet_vid_test_dataloader, nyuv2_test_dataloader = (
+    model, optimizer, scheduler, hypersim_train_dataloader, vkitti_train_dataloader, ttr_vid_train_dataloader, transphy3d_vid_train_dataloader, vkitti_vid_train_dataloader, kitti_vid_test_dataloader, scannet_vid_test_dataloader, nyuv2_test_dataloader = (
         accelerator.prepare(
-            model, optimizer, scheduler, hypersim_train_dataloader, vkitti_train_dataloader, ttr_vid_train_dataloader, vkitti_vid_train_dataloader, kitti_vid_test_dataloader, scannet_vid_test_dataloader, nyuv2_test_dataloader
+            model, optimizer, scheduler, hypersim_train_dataloader, vkitti_train_dataloader, ttr_vid_train_dataloader, transphy3d_vid_train_dataloader, vkitti_vid_train_dataloader, kitti_vid_test_dataloader, scannet_vid_test_dataloader, nyuv2_test_dataloader
         )
     )
 
@@ -514,21 +534,21 @@ if __name__ == "__main__":
 
     # Hard code to the order of 'hypersim', 'vikitti', ttr', 'vkitti'
     dataloader_list = [hypersim_train_dataloader, vkitti_train_dataloader,
-                       ttr_vid_train_dataloader, vkitti_vid_train_dataloader]
+                       ttr_vid_train_dataloader, vkitti_vid_train_dataloader, transphy3d_vid_train_dataloader]
 
     if hasattr(model, 'module'):
         model = model.module
 
     test_loader_dict = {
-        'kitti': kitti_vid_test_dataloader,
-        'scannet': scannet_vid_test_dataloader,
-        'nyuv2': nyuv2_test_dataloader
+        'vid_kitti': kitti_vid_test_dataloader,
+        'vid_scannet': scannet_vid_test_dataloader,
+        'img_nyuv2': nyuv2_test_dataloader
     }
 
     dataset_range = {
-        'kitti': [1e-5, 80],
-        'scannet': [1e-3, 10],
-        'nyuv2': [1e-3, 10],
+        'vid_kitti': [1e-5, 80],
+        'vid_scannet': [1e-3, 10],
+        'img_nyuv2': [1e-3, 10],
     }
 
     launch_training_task(
