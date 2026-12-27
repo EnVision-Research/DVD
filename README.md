@@ -61,6 +61,8 @@ We are excited to see **DVD** being adopted as a foundation, weight initializati
 > 💡 *If your work builds upon DVD, feel free to open a PR or Issue to add it here!*
 ---
 ## 📢 News
+- **[2026.12.27]** 🎉 DVD has been accepted by [TMLR](https://jmlr.org/tmlr/), with a [Reproducibility Certification](https://jmlr.org/tmlr/papers/#:~:text=Reproducibility)!
+
 - **[2026.06.13]** 🎉 DVD has been accepted as a **Spotlight** at the [ICML 2026 FoGen Workshop](https://fdgm-workshop.github.io/FDGM_ICML2026/)!
   
 - **[2026.04.07]** 🔥 DVD v1.1 is out! It's now more robust to reflective surfaces and has better temporal consistency!
